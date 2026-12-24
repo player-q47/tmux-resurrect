@@ -148,8 +148,8 @@ start_clean_server() {
 	export TMUX="$sockpath,$$,0"
 	tmux -L "$SOCK" set-option -g @resurrect-dir "$tmpdir/resurrect" ||
 		fail "could not set isolated resurrect directory"
-	tmux -L "$SOCK" set-option -g @resurrect-processes false ||
-		fail "could not disable process restoration for tests"
+	tmux -L "$SOCK" set-option -g @resurrect-capture-pane-contents on ||
+		fail "could not enable pane contents capture for tests"
 	tmux -L "$SOCK" set-option -g allow-rename off ||
 		fail "could not disable automatic window renaming"
 	tmux -L "$SOCK" set-option -g set-titles off ||
@@ -164,6 +164,8 @@ restart_clean_server() {
 
 run_restore() {
 	local log="$1"
+	[ -f "$tmpdir/resurrect/last" ] || fail "last snapshot does not exist"
+	[ -r "$tmpdir/resurrect/last" ] || fail "last snapshot is not readable"
 	if bash scripts/restore.sh >"$log" 2>&1; then
 		return 0
 	fi
@@ -240,6 +242,8 @@ bash scripts/save.sh quiet || fail "save.sh failed"
 snapshots=("$tmpdir"/resurrect/tmux_resurrect_*.txt)
 [ -f "${snapshots[0]}" ] || fail "save.sh did not create a snapshot"
 snapshot="${snapshots[0]}"
+[ -f "$tmpdir/resurrect/pane_contents.tar.gz" ] ||
+	fail "save.sh did not create the pane contents archive"
 awk -F '\t' '/^pane/ && NF != 11 { exit 1 }' "$snapshot" ||
 	fail "a saved pane line does not have 11 fields"
 pane_count="$(awk -F '\t' '/^pane/ { count++ } END { print count + 0 }' "$snapshot")"
@@ -280,6 +284,23 @@ ln -sfn "$new_snapshot" "$tmpdir/resurrect/last" || fail "could not link all-spa
 restart_clean_server
 run_restore "$tmpdir/restore-all-spaces.log"
 assert_panes "$new_spaces|"
+
+# A non-default command makes restore_all_pane_processes parse and unescape the
+# crafted directory without sending keys. The single-pane expectation relies on
+# handle_session_0 killing the bootstrap session during a from-scratch restore
+# when the snapshot session is not named "0".
+mkdir -p "$tmpdir/craft  dir" || fail "could not create crafted-command directory"
+craft_dir="$(cd "$tmpdir/craft  dir" && pwd -P)" ||
+	fail "could not normalize crafted-command path"
+craft_escaped=":${craft_dir// /\\ }"
+craft_snapshot="$tmpdir/resurrect/craft-command.txt"
+printf 'pane\tcraftsess\t0\t1\t:*\t0\t\t%s\t1\tbash\t:bash\n' "$craft_escaped" \
+	> "$craft_snapshot" || fail "could not write crafted-command snapshot"
+ln -sfn "$craft_snapshot" "$tmpdir/resurrect/last" ||
+	fail "could not link crafted-command snapshot"
+restart_clean_server
+run_restore "$tmpdir/restore-craft-command.log"
+assert_panes "$craft_dir|"
 
 # A genuinely damaged old-save line remains damaged, but must be no worse:
 # parsing equality is asserted above; restoration still exits successfully and
