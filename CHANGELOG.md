@@ -2,6 +2,13 @@
 
 ### master
 - Remove deprecated "restoring shell history" feature.
+- Fix TSV parsing so empty fields, such as an empty pane title, no longer shift
+  saved/restored fields and lose pane working directories; the snapshot format
+  is unchanged.
+- Snapshots previously saved with an empty pane title were already corrupted
+  when written and must be re-saved before they can restore correctly.
+- Correct pane PID parsing allows newly saved snapshots to capture full commands
+  and restore processes for panes whose commands were previously omitted.
 
 ### v4.0.0, 2022-04-10
 - Proper handling of `automatic-rename` window option.

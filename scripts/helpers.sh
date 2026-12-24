@@ -59,6 +59,37 @@ remove_first_char() {
 	echo "$1" | cut -c2-
 }
 
+# Split a single TSV line into the global indexed array TSV_FIELDS.
+#
+# `IFS=$'\t' read` must NOT be used for this: TAB is IFS whitespace, so read
+# collapses consecutive tabs and drops empty fields (e.g. an empty pane_title),
+# shifting every later field one position to the left.
+#
+# Pure parameter expansion: no subprocesses, bash 3.2+ compatible.
+# All empty fields are preserved, including leading/trailing/consecutive ones.
+#
+# Usage: split_tsv_line "$line" [MAXFIELDS]
+# With MAXFIELDS, splitting stops after MAXFIELDS-1 tabs and the last array
+# element receives the unsplit remainder of the line (like `read` putting the
+# rest of the line into the last variable). Note: unlike `read`, trailing tabs
+# inside that remainder are NOT stripped (read strips trailing IFS whitespace);
+# this only differs when a line has more fields than MAXFIELDS.
+#
+# TSV_FIELDS is scratch state: consume it immediately after calling this.
+split_tsv_line() {
+	local line="$1"
+	local max="${2:-0}"
+	TSV_FIELDS=()
+	while [[ "$line" == *"$d"* ]]; do
+		if (( max > 0 && ${#TSV_FIELDS[@]} >= max - 1 )); then
+			break
+		fi
+		TSV_FIELDS+=("${line%%"$d"*}")
+		line="${line#*"$d"}"
+	done
+	TSV_FIELDS+=("$line")
+}
+
 capture_pane_contents_option_on() {
 	local option="$(get_tmux_option "$pane_contents_option" "off")"
 	[ "$option" == "on" ]
