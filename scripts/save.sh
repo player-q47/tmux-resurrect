@@ -163,7 +163,11 @@ dump_grouped_sessions() {
 		grep "^1" |
 		cut -c 3- |
 		sort |
-		while IFS=$d read session_group session_id session_name; do
+		while IFS= read -r line; do
+			split_tsv_line "$line" 3
+			session_group="${TSV_FIELDS[0]}"
+			session_id="${TSV_FIELDS[1]}"
+			session_name="${TSV_FIELDS[2]}"
 			if [ "$session_group" != "$current_session_group" ]; then
 				# this session is the original/first session in the group
 				original_session="$session_name"
@@ -189,20 +193,41 @@ fetch_and_dump_grouped_sessions(){
 dump_panes() {
 	local full_command
 	dump_panes_raw |
-		while IFS=$d read line_type session_name window_number window_active window_flags pane_index pane_title dir pane_active pane_command pane_pid history_size; do
+		while IFS= read -r line; do
+			split_tsv_line "$line" 12
+			line_type="${TSV_FIELDS[0]}"
+			session_name="${TSV_FIELDS[1]}"
+			window_number="${TSV_FIELDS[2]}"
+			window_active="${TSV_FIELDS[3]}"
+			window_flags="${TSV_FIELDS[4]}"
+			pane_index="${TSV_FIELDS[5]}"
+			pane_title="${TSV_FIELDS[6]}"
+			dir="${TSV_FIELDS[7]}"
+			pane_active="${TSV_FIELDS[8]}"
+			pane_command="${TSV_FIELDS[9]}"
+			pane_pid="${TSV_FIELDS[10]}"
+			history_size="${TSV_FIELDS[11]}"
 			# not saving panes from grouped sessions
 			if is_session_grouped "$session_name"; then
 				continue
 			fi
 			full_command="$(pane_full_command $pane_pid)"
-			dir=$(echo $dir | sed 's/ /\\ /') # escape all spaces in directory path
+			dir="${dir// /\\ }" # escape all spaces in directory path
 			echo "${line_type}${d}${session_name}${d}${window_number}${d}${window_active}${d}${window_flags}${d}${pane_index}${d}${pane_title}${d}${dir}${d}${pane_active}${d}${pane_command}${d}:${full_command}"
 		done
 }
 
 dump_windows() {
 	dump_windows_raw |
-		while IFS=$d read line_type session_name window_index window_name window_active window_flags window_layout; do
+		while IFS= read -r line; do
+			split_tsv_line "$line" 7
+			line_type="${TSV_FIELDS[0]}"
+			session_name="${TSV_FIELDS[1]}"
+			window_index="${TSV_FIELDS[2]}"
+			window_name="${TSV_FIELDS[3]}"
+			window_active="${TSV_FIELDS[4]}"
+			window_flags="${TSV_FIELDS[5]}"
+			window_layout="${TSV_FIELDS[6]}"
 			# not saving windows from grouped sessions
 			if is_session_grouped "$session_name"; then
 				continue
@@ -221,7 +246,20 @@ dump_state() {
 dump_pane_contents() {
 	local pane_contents_area="$(get_tmux_option "$pane_contents_area_option" "$default_pane_contents_area")"
 	dump_panes_raw |
-		while IFS=$d read line_type session_name window_number window_active window_flags pane_index pane_title dir pane_active pane_command pane_pid history_size; do
+		while IFS= read -r line; do
+			split_tsv_line "$line" 12
+			line_type="${TSV_FIELDS[0]}"
+			session_name="${TSV_FIELDS[1]}"
+			window_number="${TSV_FIELDS[2]}"
+			window_active="${TSV_FIELDS[3]}"
+			window_flags="${TSV_FIELDS[4]}"
+			pane_index="${TSV_FIELDS[5]}"
+			pane_title="${TSV_FIELDS[6]}"
+			dir="${TSV_FIELDS[7]}"
+			pane_active="${TSV_FIELDS[8]}"
+			pane_command="${TSV_FIELDS[9]}"
+			pane_pid="${TSV_FIELDS[10]}"
+			history_size="${TSV_FIELDS[11]}"
 			capture_pane_contents "${session_name}:${window_number}.${pane_index}" "$history_size" "$pane_contents_area"
 		done
 }

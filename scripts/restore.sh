@@ -29,7 +29,7 @@ is_line_type() {
 
 check_saved_session_exists() {
 	local resurrect_file="$(last_resurrect_file)"
-	if [ ! -f $resurrect_file ]; then
+	if [ ! -f "$resurrect_file" ]; then
 		display_message "Tmux resurrect file not found!"
 		return 1
 	fi
@@ -175,8 +175,21 @@ new_pane() {
 
 restore_pane() {
 	local pane="$1"
-	while IFS=$d read line_type session_name window_number window_active window_flags pane_index pane_title dir pane_active pane_command pane_full_command; do
+	while IFS= read -r line; do
+		split_tsv_line "$line" 11
+		line_type="${TSV_FIELDS[0]}"
+		session_name="${TSV_FIELDS[1]}"
+		window_number="${TSV_FIELDS[2]}"
+		window_active="${TSV_FIELDS[3]}"
+		window_flags="${TSV_FIELDS[4]}"
+		pane_index="${TSV_FIELDS[5]}"
+		pane_title="${TSV_FIELDS[6]}"
+		dir="${TSV_FIELDS[7]}"
+		pane_active="${TSV_FIELDS[8]}"
+		pane_command="${TSV_FIELDS[9]}"
+		pane_full_command="${TSV_FIELDS[10]}"
 		dir="$(remove_first_char "$dir")"
+		dir="${dir//\\ / }" # unescape spaces (save.sh escapes them as '\ ')
 		pane_full_command="$(remove_first_char "$pane_full_command")"
 		if [ "$session_name" == "0" ]; then
 			restored_session_0_true
@@ -208,7 +221,11 @@ restore_pane() {
 restore_state() {
 	local state="$1"
 	echo "$state" |
-	while IFS=$d read line_type client_session client_last_session; do
+	while IFS= read -r line; do
+		split_tsv_line "$line" 3
+		line_type="${TSV_FIELDS[0]}"
+		client_session="${TSV_FIELDS[1]}"
+		client_last_session="${TSV_FIELDS[2]}"
 		tmux switch-client -t "$client_last_session"
 		tmux switch-client -t "$client_session"
 	done
@@ -217,7 +234,13 @@ restore_state() {
 restore_grouped_session() {
 	local grouped_session="$1"
 	echo "$grouped_session" |
-	while IFS=$d read line_type grouped_session original_session alternate_window active_window; do
+	while IFS= read -r line; do
+		split_tsv_line "$line" 5
+		line_type="${TSV_FIELDS[0]}"
+		grouped_session="${TSV_FIELDS[1]}"
+		original_session="${TSV_FIELDS[2]}"
+		alternate_window="${TSV_FIELDS[3]}"
+		active_window="${TSV_FIELDS[4]}"
 		TMUX="" tmux -S "$(tmux_socket)" new-session -d -s "$grouped_session" -t "$original_session"
 	done
 }
@@ -225,7 +248,13 @@ restore_grouped_session() {
 restore_active_and_alternate_windows_for_grouped_sessions() {
 	local grouped_session="$1"
 	echo "$grouped_session" |
-	while IFS=$d read line_type grouped_session original_session alternate_window_index active_window_index; do
+	while IFS= read -r line; do
+		split_tsv_line "$line" 5
+		line_type="${TSV_FIELDS[0]}"
+		grouped_session="${TSV_FIELDS[1]}"
+		original_session="${TSV_FIELDS[2]}"
+		alternate_window_index="${TSV_FIELDS[3]}"
+		active_window_index="${TSV_FIELDS[4]}"
 		alternate_window_index="$(remove_first_char "$alternate_window_index")"
 		active_window_index="$(remove_first_char "$active_window_index")"
 		if [ -n "$alternate_window_index" ]; then
@@ -267,11 +296,11 @@ restore_all_panes() {
 	if is_restoring_pane_contents; then
 		pane_content_files_restore_from_archive
 	fi
-	while read line; do
+	while IFS= read -r line; do
 		if is_line_type "pane" "$line"; then
 			restore_pane "$line"
 		fi
-	done < $(last_resurrect_file)
+	done < "$(last_resurrect_file)"
 }
 
 handle_session_0() {
@@ -286,8 +315,17 @@ handle_session_0() {
 
 restore_window_properties() {
 	local window_name
-	\grep '^window' $(last_resurrect_file) |
-		while IFS=$d read line_type session_name window_number window_name window_active window_flags window_layout automatic_rename; do
+	\grep '^window' "$(last_resurrect_file)" |
+		while IFS= read -r line; do
+			split_tsv_line "$line" 8
+			line_type="${TSV_FIELDS[0]}"
+			session_name="${TSV_FIELDS[1]}"
+			window_number="${TSV_FIELDS[2]}"
+			window_name="${TSV_FIELDS[3]}"
+			window_active="${TSV_FIELDS[4]}"
+			window_flags="${TSV_FIELDS[5]}"
+			window_layout="${TSV_FIELDS[6]}"
+			automatic_rename="${TSV_FIELDS[7]}"
 			tmux select-layout -t "${session_name}:${window_number}" "$window_layout"
 
 			# Below steps are properly handling window names and automatic-rename
@@ -306,9 +344,16 @@ restore_window_properties() {
 restore_all_pane_processes() {
 	if restore_pane_processes_enabled; then
 		local pane_full_command
-		awk 'BEGIN { FS="\t"; OFS="\t" } /^pane/ && $11 !~ "^:$" { print $2, $3, $6, $8, $11; }' $(last_resurrect_file) |
-			while IFS=$d read -r session_name window_number pane_index dir pane_full_command; do
+		awk 'BEGIN { FS="\t"; OFS="\t" } /^pane/ && $11 !~ "^:$" { print $2, $3, $6, $8, $11; }' "$(last_resurrect_file)" |
+			while IFS= read -r line; do
+				split_tsv_line "$line" 5
+				session_name="${TSV_FIELDS[0]}"
+				window_number="${TSV_FIELDS[1]}"
+				pane_index="${TSV_FIELDS[2]}"
+				dir="${TSV_FIELDS[3]}"
+				pane_full_command="${TSV_FIELDS[4]}"
 				dir="$(remove_first_char "$dir")"
+				dir="${dir//\\ / }"
 				pane_full_command="$(remove_first_char "$pane_full_command")"
 				restore_pane_process "$pane_full_command" "$session_name" "$window_number" "$pane_index" "$dir"
 			done
@@ -316,43 +361,54 @@ restore_all_pane_processes() {
 }
 
 restore_active_pane_for_each_window() {
-	awk 'BEGIN { FS="\t"; OFS="\t" } /^pane/ && $9 == 1 { print $2, $3, $6; }' $(last_resurrect_file) |
-		while IFS=$d read session_name window_number active_pane; do
+	awk 'BEGIN { FS="\t"; OFS="\t" } /^pane/ && $9 == 1 { print $2, $3, $6; }' "$(last_resurrect_file)" |
+		while IFS= read -r line; do
+			split_tsv_line "$line" 3
+			session_name="${TSV_FIELDS[0]}"
+			window_number="${TSV_FIELDS[1]}"
+			active_pane="${TSV_FIELDS[2]}"
 			tmux switch-client -t "${session_name}:${window_number}"
 			tmux select-pane -t "$active_pane"
 		done
 }
 
 restore_zoomed_windows() {
-	awk 'BEGIN { FS="\t"; OFS="\t" } /^pane/ && $5 ~ /Z/ && $9 == 1 { print $2, $3; }' $(last_resurrect_file) |
-		while IFS=$d read session_name window_number; do
+	awk 'BEGIN { FS="\t"; OFS="\t" } /^pane/ && $5 ~ /Z/ && $9 == 1 { print $2, $3; }' "$(last_resurrect_file)" |
+		while IFS= read -r line; do
+			split_tsv_line "$line" 2
+			session_name="${TSV_FIELDS[0]}"
+			window_number="${TSV_FIELDS[1]}"
 			tmux resize-pane -t "${session_name}:${window_number}" -Z
 		done
 }
 
 restore_grouped_sessions() {
-	while read line; do
+	while IFS= read -r line; do
 		if is_line_type "grouped_session" "$line"; then
 			restore_grouped_session "$line"
 			restore_active_and_alternate_windows_for_grouped_sessions "$line"
 		fi
-	done < $(last_resurrect_file)
+	done < "$(last_resurrect_file)"
 }
 
 restore_active_and_alternate_windows() {
-	awk 'BEGIN { FS="\t"; OFS="\t" } /^window/ && $6 ~ /[*-]/ { print $2, $5, $3; }' $(last_resurrect_file) |
+	awk 'BEGIN { FS="\t"; OFS="\t" } /^window/ && $6 ~ /[*-]/ { print $2, $5, $3; }' "$(last_resurrect_file)" |
 		sort -u |
-		while IFS=$d read session_name active_window window_number; do
+		while IFS= read -r line; do
+			split_tsv_line "$line" 3
+			session_name="${TSV_FIELDS[0]}"
+			active_window="${TSV_FIELDS[1]}"
+			window_number="${TSV_FIELDS[2]}"
 			tmux switch-client -t "${session_name}:${window_number}"
 		done
 }
 
 restore_active_and_alternate_sessions() {
-	while read line; do
+	while IFS= read -r line; do
 		if is_line_type "state" "$line"; then
 			restore_state "$line"
 		fi
-	done < $(last_resurrect_file)
+	done < "$(last_resurrect_file)"
 }
 
 # A cleanup that happens after 'restore_all_panes' seems to fix fish shell
